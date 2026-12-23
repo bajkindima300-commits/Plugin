@@ -1,0 +1,58 @@
+name: Build Wayline plugin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "wsbypass.plugin"
+      - ".github/workflows/build-wayline.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate plugin source
+        run: |
+          python - <<'PY'
+          import ast
+          from pathlib import Path
+
+          source = Path("wsbypass.plugin").read_text(encoding="utf-8")
+          ast.parse(source, filename="wsbypass.plugin")
+          required = {
+              "__id__": "wsbypass",
+              "__name__": "Wayline",
+              "__author__": "@keira_head",
+              "__version__": "7.0.2",
+          }
+          tree = ast.parse(source)
+          found = {}
+          for node in tree.body:
+              if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+                  key = node.targets[0].id
+                  if key in required:
+                      found[key] = ast.literal_eval(node.value)
+          for key, expected in required.items():
+              actual = found.get(key)
+              if actual != expected:
+                  raise SystemExit(f"{key}: expected {expected!r}, got {actual!r}")
+          print("Wayline metadata and Python syntax OK")
+          PY
+
+      - name: Prepare plugin artifact
+        run: cp wsbypass.plugin wsbypass.plugin.txt
+
+      - name: Upload plugin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wayline-7.0.2
+          path: wsbypass.plugin.txt
+          if-no-files-found: error
+          retention-days: 30
